@@ -1,5 +1,7 @@
 const $ = (sel) => document.querySelector(sel);
 
+let editorOpen = false;
+
 function b64encode(str) {
   return btoa(unescape(encodeURIComponent(str)));
 }
@@ -130,7 +132,7 @@ function findPairing(participants, exclusionsByGiver) {
   for (const giver of shuffle([...receiversLower])) {
     if (!tryAssign(giver, new Set())) {
       throw new Error(
-        'Невозможно провести жеребьёвку с такими исключениями. Попросите участников ослабить ограничения.'
+        'Невозможно провести жеребьёвку с текущими исключениями — уменьшите число отмеченных ограничений.'
       );
     }
   }
@@ -154,6 +156,47 @@ function loadAdminState(roomId) {
   }
 }
 
+function autoParseExclusions(text, participants) {
+  const lowerToName = new Map(participants.map(p => [p.name.toLowerCase(), p.name]));
+  const result = new Set();
+  (text || '')
+    .split(/[,;\n]+/)
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean)
+    .forEach(t => {
+      const name = lowerToName.get(t);
+      if (name) result.add(name);
+    });
+  return [...result];
+}
+
+function renderExclusionEditor(state) {
+  return state.participants.map(giver => {
+    const excluded = new Set(giver.manualExclusions || []);
+    const others = state.participants.filter(p => p.name !== giver.name);
+    const checks = others.length
+      ? others.map(r => `
+          <label class="check">
+            <input type="checkbox"
+              data-exclude-giver="${escapeHtml(giver.name)}"
+              data-exclude-receiver="${escapeHtml(r.name)}"
+              ${excluded.has(r.name) ? 'checked' : ''}>
+            <span>${escapeHtml(r.name)}</span>
+          </label>
+        `).join('')
+      : '<span class="hint">Нет других участников</span>';
+    return `
+      <div class="exclusion-block">
+        <div class="exclusion-head">
+          <b>${escapeHtml(giver.name)}</b>
+          ${giver.exclusions ? `<span class="declared">Заявлено: «${escapeHtml(giver.exclusions)}»</span>` : ''}
+        </div>
+        <div class="exclusion-checks">${checks}</div>
+      </div>
+    `;
+  }).join('');
+}
+
 async function route() {
   const p = new URLSearchParams(location.search);
   if (p.has('admin')) return renderAdmin(p.get('admin'));
@@ -175,9 +218,10 @@ function renderHome() {
       <h3>Как это работает</h3>
       <ol>
         <li><b>Создатель</b> создаёт комнату и получает панель управления и ссылку для участников.</li>
-        <li><b>Участники</b> открывают ссылку, регистрируются и получают свою ссылку, её нужно переслать создателю.</li>
+        <li><b>Участники</b> открывают ссылку, регистрируются и получают свою ссылку — её нужно переслать создателю.</li>
         <li><b>Создатель</b> вставляет эти ссылки в панель, видит всех и запускает жеребьёвку.</li>
-        <li>Для каждого участника генерируется личная ссылка и код, создатель отправляет их приватно.</li>
+        <li>Перед жеребьёвкой создатель проверяет и при необходимости корректирует вручную, кому кто не дарит.</li>
+        <li>Для каждого участника генерируется личная ссылка и код — создатель отправляет их приватно.</li>
         <li>Участник открывает ссылку, вводит имя и код и видит, кому дарит.</li>
       </ol>
       <p class="hint">Данные комнаты хранятся в браузере создателя. Не очищайте данные этого сайта.</p>
@@ -217,7 +261,7 @@ async function renderAdmin(roomId) {
 
     <section>
       <h3>Ссылка для участников</h3>
-      <p class="hint">Отправьте её всем. После регистрации каждый пришлёт вам свою ссылку, вставьте её ниже.</p>
+      <p class="hint">Отправьте её всем. После регистрации каждый пришлёт вам свою ссылку — вставьте её ниже.</p>
       <div class="row">
         <input readonly id="share-url" value="${escapeHtml(shareUrl)}">
         <button id="copy-share">Копировать</button>
@@ -226,42 +270,64 @@ async function renderAdmin(roomId) {
   `;
 
   if (!state.drawn) {
-    html += `
-      <section>
-        <h3>Добавить участника</h3>
-        ${state.isClosed ? '<p class="error">Регистрация закрыта.</p>' : `
-          <p class="hint">Вставьте ссылку, которую прислал участник:</p>
-          <textarea id="paste-url" placeholder="https://...?room=..."></textarea>
-          <button id="add-url">Добавить по ссылке</button>
-          <hr>
-          <p class="hint">Или вручную:</p>
-          <input id="manual-name" placeholder="Имя">
-          <input id="manual-excl" placeholder="Кому не дарить (через запятую)">
-          <button id="add-manual">Добавить</button>
-          <p id="add-error" class="error"></p>
-        `}
-      </section>
-      <section>
-        <h3>Участники (${state.participants.length})</h3>
-        <ul>
-          ${state.participants.length
-            ? state.participants.map((p, i) => `
-                <li>
-                  <span>
-                    <b>${escapeHtml(p.name)}</b>
-                    ${p.exclusions ? `<small>не дарит: ${escapeHtml(p.exclusions)}</small>` : ''}
-                  </span>
-                  ${!state.isClosed ? `<button class="tiny danger" data-remove="${i}">Удалить</button>` : ''}
-                </li>`).join('')
-            : '<li class="hint">Пока никого</li>'}
-        </ul>
-        <div class="row">
-          <button id="draw" ${state.participants.length < 2 ? 'disabled' : ''}>Провести жеребьёвку</button>
-          ${!state.isClosed ? '<button id="close">Закрыть регистрацию</button>' : ''}
-        </div>
-        <p id="draw-error" class="error"></p>
-      </section>
-    `;
+    if (editorOpen) {
+      html += `
+        <section>
+          <h3>Проверка исключений</h3>
+          <p class="hint">
+            Отметьте галочками тех, кому каждый участник не должен дарить.
+            Предзаполнено тем, что написали сами участники — поправьте вручную,
+            если имя в заявке не совпало с именем в списке.
+          </p>
+          ${renderExclusionEditor(state)}
+          <div class="row">
+            <button id="draw-confirm">Провести жеребьёвку</button>
+            <button id="draw-cancel" class="danger">Назад</button>
+          </div>
+          <p id="draw-error" class="error"></p>
+        </section>
+      `;
+    } else {
+      html += `
+        <section>
+          <h3>Добавить участника</h3>
+          ${state.isClosed ? '<p class="error">Регистрация закрыта.</p>' : `
+            <p class="hint">Вставьте ссылку, которую прислал участник:</p>
+            <textarea id="paste-url" placeholder="https://...?room=..."></textarea>
+            <button id="add-url">Добавить по ссылке</button>
+            <hr>
+            <p class="hint">Или вручную:</p>
+            <input id="manual-name" placeholder="Имя">
+            <input id="manual-excl" placeholder="Кому не дарить (через запятую)">
+            <button id="add-manual">Добавить</button>
+            <p id="add-error" class="error"></p>
+          `}
+        </section>
+        <section>
+          <h3>Участники (${state.participants.length})</h3>
+          <ul>
+            ${state.participants.length
+              ? state.participants.map((p, i) => `
+                  <li>
+                    <span>
+                      <b>${escapeHtml(p.name)}</b>
+                      ${p.exclusions ? `<small> — не дарит: ${escapeHtml(p.exclusions)}</small>` : ''}
+                    </span>
+                    ${!state.isClosed ? `<button class="tiny danger" data-remove="${i}">Удалить</button>` : ''}
+                  </li>`).join('')
+              : '<li class="hint">Пока никого</li>'}
+          </ul>
+          <div class="row">
+            <button id="draw" ${state.participants.length < 2 ? 'disabled' : ''}>Провести жеребьёвку</button>
+            ${!state.isClosed ? '<button id="close">Закрыть регистрацию</button>' : ''}
+          </div>
+          <p class="hint">
+            После нажатия откроется экран проверки исключений — там можно
+            вручную скорректировать, кому кто не дарит.
+          </p>
+        </section>
+      `;
+    }
   } else {
     const giverToReceiver = new Map(state.assignments.map(a => [a.giver, a.receiver]));
     const links = {};
@@ -277,7 +343,7 @@ async function renderAdmin(roomId) {
       <section>
         <h3>Жеребьёвка проведена</h3>
         <p class="hint">
-          Отправьте каждому участнику ссылку и код приватно (лучше, разными сообщениями или через разные каналы). Без кода расшифровать назначение нельзя.
+          Отправьте каждому участнику ссылку и код приватно (лучше — разными сообщениями или через разные каналы). Без кода расшифровать назначение нельзя.
         </p>
         <table class="reveal-table">
           <tr><th>Участник</th><th>Ссылка</th><th>Код</th></tr>
@@ -295,7 +361,7 @@ async function renderAdmin(roomId) {
           <button id="export">Скачать Excel</button>
           <button id="reset-draw" class="danger">Пережеребьевать</button>
         </div>
-        <p class="hint">При пережеребьёвке прежние ссылки перестанут работать, сгенерируйте новые.</p>
+        <p class="hint">При пережеребьёвке прежние ссылки перестанут работать — сгенерируйте новые.</p>
       </section>
     `;
 
@@ -313,7 +379,49 @@ async function renderAdmin(roomId) {
 
   $('#copy-share')?.addEventListener('click', () => copyText($('#share-url').value));
 
-  if (!state.drawn) {
+  if (!state.drawn && editorOpen) {
+    document.querySelectorAll('input[data-exclude-giver]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const giverName = cb.dataset.excludeGiver;
+        const receiverName = cb.dataset.excludeReceiver;
+        const p = state.participants.find(x => x.name === giverName);
+        if (!p) return;
+        const current = new Set(p.manualExclusions || []);
+        if (cb.checked) current.add(receiverName);
+        else current.delete(receiverName);
+        p.manualExclusions = [...current];
+        saveAdminState(roomId, state);
+      });
+    });
+
+    $('#draw-confirm')?.addEventListener('click', () => {
+      const errEl = $('#draw-error');
+      errEl.textContent = '';
+      try {
+        const excl = new Map();
+        for (const p of state.participants) {
+          const set = new Set((p.manualExclusions || []).map(n => n.toLowerCase()));
+          if (set.size) excl.set(p.name.toLowerCase(), set);
+        }
+        const pairs = findPairing(state.participants, excl);
+        const secrets = {};
+        for (const p of state.participants) secrets[p.name] = generateCode();
+        state.assignments = pairs;
+        state.secrets = secrets;
+        state.drawn = true;
+        editorOpen = false;
+        saveAdminState(roomId, state);
+        renderAdmin(roomId);
+      } catch (e) {
+        errEl.textContent = e.message;
+      }
+    });
+
+    $('#draw-cancel')?.addEventListener('click', () => {
+      editorOpen = false;
+      renderAdmin(roomId);
+    });
+  } else if (!state.drawn) {
     document.querySelectorAll('[data-remove]').forEach(btn => {
       btn.onclick = () => {
         state.participants.splice(+btn.dataset.remove, 1);
@@ -362,27 +470,14 @@ async function renderAdmin(roomId) {
     });
 
     $('#draw')?.addEventListener('click', () => {
-      const errEl = $('#draw-error');
-      errEl.textContent = '';
-      try {
-        const excl = new Map();
-        for (const p of state.participants) {
-          const set = new Set(
-            p.exclusions.split(/[,;\n]+/).map(s => s.trim().toLowerCase()).filter(Boolean)
-          );
-          if (set.size) excl.set(p.name.toLowerCase(), set);
+      for (const p of state.participants) {
+        if (!p.manualExclusions) {
+          p.manualExclusions = autoParseExclusions(p.exclusions, state.participants);
         }
-        const pairs = findPairing(state.participants, excl);
-        const secrets = {};
-        for (const p of state.participants) secrets[p.name] = generateCode();
-        state.assignments = pairs;
-        state.secrets = secrets;
-        state.drawn = true;
-        saveAdminState(roomId, state);
-        renderAdmin(roomId);
-      } catch (e) {
-        errEl.textContent = e.message;
       }
+      editorOpen = true;
+      saveAdminState(roomId, state);
+      renderAdmin(roomId);
     });
 
     $('#close')?.addEventListener('click', () => {
@@ -399,7 +494,10 @@ async function renderAdmin(roomId) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Назначения');
 
       const info = [['Имя', 'Исключения']];
-      for (const p of state.participants) info.push([p.name, p.exclusions]);
+      for (const p of state.participants) {
+        const manual = (p.manualExclusions || []).join(', ');
+        info.push([p.name, manual || p.exclusions || '']);
+      }
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(info), 'Участники');
 
       XLSX.writeFile(wb, `santa-${roomId}.xlsx`);
@@ -410,6 +508,7 @@ async function renderAdmin(roomId) {
       state.drawn = false;
       state.assignments = null;
       state.secrets = null;
+      editorOpen = false;
       saveAdminState(roomId, state);
       renderAdmin(roomId);
     });
@@ -447,7 +546,7 @@ function renderRoom(b64) {
           <input readonly id="result-url">
           <button id="copy-result">Копировать</button>
         </div>
-        <p class="hint">Создатель вставит вашу ссылку в панель, после этого вы появитесь в списке.</p>
+        <p class="hint">Создатель вставит вашу ссылку в панель — после этого вы появитесь в списке.</p>
       </section>
     ` : ''}
   `;
@@ -516,4 +615,3 @@ function renderReveal(b64) {
 }
 
 route();
-
