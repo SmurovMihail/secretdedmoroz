@@ -249,7 +249,7 @@ async function renderAdmin(roomId) {
                 <li>
                   <span>
                     <b>${escapeHtml(p.name)}</b>
-                    ${p.exclusions ? `<small>, не дарит: ${escapeHtml(p.exclusions)}</small>` : ''}
+                    ${p.exclusions ? `<small>не дарит: ${escapeHtml(p.exclusions)}</small>` : ''}
                   </span>
                   ${!state.isClosed ? `<button class="tiny danger" data-remove="${i}">Удалить</button>` : ''}
                 </li>`).join('')
