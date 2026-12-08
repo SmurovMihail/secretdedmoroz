@@ -404,3 +404,78 @@ code {
   .row { flex-direction: column; align-items: stretch; }
   .row button { width: 100%; }
 }
+
+.exclusion-block {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--gold);
+  background: var(--cream-2);
+}
+
+.exclusion-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.exclusion-head b {
+  color: var(--green);
+  font-size: 1.05rem;
+}
+
+.declared {
+  font-size: 13px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.exclusion-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #fff;
+  border: 1px solid var(--rule);
+  cursor: pointer;
+  font-size: 14px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.check:hover {
+  border-color: var(--gold);
+  box-shadow: 0 1px 0 var(--gold);
+}
+
+.check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--red);
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+.check input[type="checkbox"]:focus {
+  box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.35);
+}
+
+.check input:checked ~ span {
+  color: var(--red);
+  font-weight: 800;
+  text-decoration: line-through;
+  text-decoration-color: var(--gold);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
